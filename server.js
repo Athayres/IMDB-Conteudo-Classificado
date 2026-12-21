@@ -622,40 +622,32 @@ async function meta(tipo, id, cfg, userAgent = '') {
     base.genres.unshift(rotuloBr);
   }
 
-  const isApp = /stremio/i.test(userAgent);
   const original = limpaDescricao(resumo || base.description || '');
+  const textoGuiaPais = textoGuia(guia, classificacaoFinal);
 
-  if (isApp) {
-    const textoGuiaPais = textoGuia(guia, classificacaoFinal);
-    if (original && textoGuiaPais) {
-      // Sinopse primeiro; classificação e guia dos pais logo abaixo
-      base.description = `${original}\n\n${textoGuiaPais}`;
-    } else {
-      base.description = original || textoGuiaPais;
-    }
+  // Sempre inclui a classificação e o Guia dos Pais na descrição (funciona no Stremio v4, v5 e Web)
+  if (original && textoGuiaPais) {
+    base.description = `${original}\n\n${textoGuiaPais}`;
   } else {
-    base.description = original;
-    // Um título "Classificação" com todos os itens em botões logo abaixo
-    const novasTags = [];
-    if (classificacaoFinal) novasTags.push(`👨‍👩‍👧‍👦 Idade: ${rotuloClassificacao(classificacaoFinal)}`);
-    if (guia && typeof guia === 'object') {
-      for (const c of CATEGORIAS) {
-        const n = guia[c.key];
-        if (n != null) novasTags.push(`${c.icone} ${c.key === 'violencia' ? 'Violência' : c.rotulo}: ${COR[n]} ${NIVEIS[n]}`); // nome curto só nos botões da web
-      }
+    base.description = original || textoGuiaPais;
+  }
+
+  // Também adiciona os botões em base.links (sem os 70 espaços que quebravam/ocultavam os demais itens no v5)
+  const novasTags = [];
+  if (classificacaoFinal) novasTags.push(`👨‍👩‍👧‍👦 Idade: ${rotuloClassificacao(classificacaoFinal)}`);
+  if (guia && typeof guia === 'object') {
+    for (const c of CATEGORIAS) {
+      const n = guia[c.key];
+      if (n != null) novasTags.push(`${c.icone} ${c.key === 'violencia' ? 'Violência' : c.rotulo}: ${COR[n]} ${NIVEIS[n]}`);
     }
-    if (novasTags.length > 0) {
-      const urlGuia = `https://www.imdb.com/title/${imdb}/parentalguide/`;
-      base.links = Array.isArray(base.links) ? base.links : [];
-      base.links = base.links.filter((l) => !(l && (l.category === 'Classificação' || l.url === urlGuia)));
-      // Tudo numa categoria só (sem espaços entre as linhas). O botão da Idade é alargado com espaços não separáveis
-      // para ocupar a linha sozinho; os demais são botões separados e o Stremio Web decide quantos ficam por linha.
-      const LARGURA_IDADE = 70; // ajuste: mais = botão mais largo
-      novasTags.forEach((tag, i) => {
-        const largo = classificacaoFinal && i === 0;
-        base.links.push({ name: `•\u00A0${tag}${largo ? '\u00A0'.repeat(LARGURA_IDADE) : ''}`, category: 'Classificação', url: urlGuia });
-      });
-    }
+  }
+  if (novasTags.length > 0) {
+    const urlGuia = `https://www.imdb.com/title/${imdb}/parentalguide/`;
+    base.links = Array.isArray(base.links) ? base.links : [];
+    base.links = base.links.filter((l) => !(l && (l.category === 'Classificação' || l.url === urlGuia)));
+    novasTags.forEach((tag) => {
+      base.links.push({ name: `•\u00A0${tag}`, category: 'Classificação', url: urlGuia });
+    });
   }
 
   if (bloqueado) {
