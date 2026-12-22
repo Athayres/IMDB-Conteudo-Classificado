@@ -229,19 +229,29 @@ async function baixarPaginaIMDb(imdbId) {
 }
 
 const GQL_QUERY = 'query($id: ID!){ title(id:$id){ parentsGuide{ categories{ category{ id text } severity{ id text votedFor } totalSeverityVotes } } } }';
+// IMDB_GQL_URL (opcional): endereço de um proxy/repassador seu, tentado antes dos oficiais
+const GQL_URLS = [process.env.IMDB_GQL_URL, 'https://api.graphql.imdb.com/', 'https://caching.graphql.imdb.com/'].filter(Boolean);
+
 async function baixarGraphQL(imdbId) {
-  try {
-    const r = await fetch('https://api.graphql.imdb.com/', {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': UA, Origin: 'https://www.imdb.com', Referer: 'https://www.imdb.com/' },
-      body: JSON.stringify({ query: GQL_QUERY, variables: { id: imdbId } }),
-      signal: AbortSignal.timeout(6000),
-    });
-    const texto = await r.text();
-    let json = null;
-    try { json = JSON.parse(texto); } catch {}
-    return { status: r.status, json, texto };
-  } catch (e) { return { status: 0, json: null, texto: '', erro: String((e && e.message) || e) }; }
+  let ultimo = { status: 0, json: null };
+  for (const url of GQL_URLS) {
+    try {
+      const r = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Accept: 'application/json', 'User-Agent': UA, Origin: 'https://www.imdb.com', Referer: 'https://www.imdb.com/', 'x-imdb-client-name': 'imdb-web-next-localized' },
+        body: JSON.stringify({ query: GQL_QUERY, variables: { id: imdbId } }),
+        signal: AbortSignal.timeout(6000),
+      });
+      let json = null;
+      try { json = await r.json(); } catch {}
+      ultimo = { status: r.status, json };
+      if (r.ok && json && json.data && json.data.title) return ultimo;
+      console.log('IMDb GraphQL', imdbId, new URL(url).host, 'status', r.status, json && json.errors ? JSON.stringify(json.errors).slice(0, 200) : '');
+    } catch (e) {
+      console.log('IMDb GraphQL', imdbId, url, 'erro', e.message);
+    }
+  }
+  return ultimo;
 }
 
 function nivelDoItem(el) {
@@ -335,6 +345,7 @@ async function consultarIMDb(imdbId) {
   const g = p.html ? extrairGuia(p.html) : null;
   // página 200 sem __NEXT_DATA__ nem seções advisory (captcha/bloqueio) = falha, não "sem guia"
   const paginaValida = p.status === 200 && (p.html.includes('__NEXT_DATA__') || /advisory-/i.test(p.html));
+  if (!g && !paginaValida) console.log('IMDb página', imdbId, 'status', p.status, p.erro || '(bloqueio ou captcha)');
   return { guia: g, falhou: !g && !paginaValida };
 }
 
