@@ -550,6 +550,22 @@ function aplicarTmdb(m, ov) {
   }
 }
 
+// Quando o meta tem "links", o Stremio ignora imdbRating, genres, cast etc.
+// Por isso esses campos precisam virar links antes de incluir os do Guia dos Pais.
+function preservarLinks(base, imdb) {
+  const tem = (cat) => base.links.some((l) => l && String(l.category).toLowerCase() === cat.toLowerCase());
+  if (base.imdbRating && !tem('imdb')) {
+    base.links.push({ name: String(base.imdbRating), category: 'imdb', url: `https://imdb.com/title/${imdb}` });
+  }
+  const campos = [['Genres', base.genres], ['Cast', base.cast], ['Directors', base.director], ['Writers', base.writer]];
+  for (const [categoria, valor] of campos) {
+    if (tem(categoria)) continue;
+    for (const nome of [].concat(valor || []).filter(Boolean)) {
+      base.links.push({ name: nome, category: categoria, url: `stremio:///search?search=${encodeURIComponent(nome)}` });
+    }
+  }
+}
+
 async function avaliar(imdb, tipo, cfg) {
   const [guia, br] = await Promise.all([
     buscarGuia(imdb).catch(() => undefined),
@@ -591,6 +607,11 @@ async function meta(tipo, id, cfg, userAgent = '') {
       m = rs.find(Boolean) || null;
     }
     if (!m) m = await cinemeta;
+    // a nota do IMDb vem do Cinemeta quando a fonte principal não traz
+    if (m && !m.imdbRating) {
+      const cm = await cinemeta;
+      if (cm && cm.imdbRating) m.imdbRating = cm.imdbRating;
+    }
     if (!m && ov) m = { id: imdb, type: tipo };
     if (m && ov) aplicarTmdb(m, ov);
     if (m && !(usaTmdb && !ov)) {
@@ -645,6 +666,7 @@ async function meta(tipo, id, cfg, userAgent = '') {
     const urlGuia = `https://www.imdb.com/title/${imdb}/parentalguide/`;
     base.links = Array.isArray(base.links) ? base.links : [];
     base.links = base.links.filter((l) => !(l && (l.category === 'Classificação' || l.url === urlGuia)));
+    preservarLinks(base, imdb);
     novasTags.forEach((tag) => {
       base.links.push({ name: `•\u00A0${tag}`, category: 'Classificação', url: urlGuia });
     });
