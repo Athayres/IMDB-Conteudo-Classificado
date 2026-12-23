@@ -373,7 +373,7 @@ async function buscarGuiaIMDb(imdbId) {
   return p;
 }
 
-// ---------- DoesTheDogDie: reserva quando o IMDb falha ou não tem guia ----------
+// ---------- DoesTheDogDie ----------
 const DTDD_KEY = process.env.DTDD_KEY || '';
 const DTDD_CREDITO = 'Powered by DoesTheDogDie.com';
 const DTDD_URL = 'https://www.doesthedogdie.com';
@@ -438,16 +438,18 @@ async function buscarGuiaDTDD(imdbId) {
   }
 }
 
+// DoesTheDogDie é a fonte principal; o IMDb completa as categorias que faltarem
 async function buscarGuia(imdbId) {
-  let guia;
+  const dog = await buscarGuiaDTDD(imdbId);
+  if (dog && CATEGORIAS.every((c) => dog[c.key] != null)) return dog;
+  let imdb;
   // com o IMDb bloqueado, evita esperar os tempos-limite a cada título
   if (!DTDD_KEY || Date.now() >= imdbPausaAte) {
-    guia = await buscarGuiaIMDb(imdbId).catch(() => undefined);
-    if (guia !== undefined) imdbFalhasSeguidas = 0;
+    imdb = await buscarGuiaIMDb(imdbId).catch(() => undefined);
+    if (imdb !== undefined) imdbFalhasSeguidas = 0;
     else if (++imdbFalhasSeguidas >= 3) imdbPausaAte = Date.now() + 30 * 60 * 1000;
   }
-  if (guia) return guia;
-  return (await buscarGuiaDTDD(imdbId)) || guia;
+  return dog ? { ...(imdb || {}), ...dog } : imdb;
 }
 
 function rotuloClassificacao(br) {
@@ -472,7 +474,7 @@ function textoGuia(guia, br) {
         linhas.push(`${c.icone} ${c.rotulo}: ${COR[n]} ${NIVEIS[n]}`);
       }
     }
-    if (guia.fonte === 'dtdd') linhas.push(`Níveis estimados. ${DTDD_CREDITO} (${DTDD_URL})`);
+    if (guia.fonte === 'dtdd') linhas.push(`Há níveis estimados. ${DTDD_CREDITO} (${DTDD_URL})`);
   }
 
   return linhas.map((l) => '• ' + l).join('\n');
