@@ -353,7 +353,7 @@ const guiasEmVoo = new Map();
 const guiasFalhas = new Map();
 const FALHA_TTL = 2 * 60 * 1000;
 
-async function buscarGuia(imdbId) {
+async function buscarGuiaIMDb(imdbId) {
   const c = cache.guias[imdbId];
   if (c && Date.now() - c.t < (c.g ? GUIA_TTL : NULO_TTL)) return c.g;
   if ((guiasFalhas.get(imdbId) || 0) > Date.now()) return undefined;
@@ -371,6 +371,83 @@ async function buscarGuia(imdbId) {
   })().finally(() => guiasEmVoo.delete(imdbId));
   guiasEmVoo.set(imdbId, p);
   return p;
+}
+
+// ---------- DoesTheDogDie: reserva quando o IMDb falha ou não tem guia ----------
+const DTDD_KEY = process.env.DTDD_KEY || '';
+const DTDD_CREDITO = 'Powered by DoesTheDogDie.com';
+const DTDD_URL = 'https://www.doesthedogdie.com';
+const DTDD_TTL = 7 * 24 * 3600 * 1000; // plano grátis: 10 req/min e 1000/mês
+const DTDD_TEMAS = {
+  sexo: /nudity|nude|sex scene|sexual content/i,
+  violencia: /blood|gore|tortur|decapitat|dismember|mutilat|stabb/i,
+  palavroes: /profanity|swearing|obscene/i,
+  drogas: /drug|alcohol|smok|addict/i,
+  susto: /jump ?scare|demon|possess|ghost/i,
+};
+let dtddPausaAte = 0;
+let imdbFalhasSeguidas = 0;
+let imdbPausaAte = 0;
+
+async function dtdd(caminho) {
+  if (Date.now() < dtddPausaAte) throw new Error('em pausa por limite de requisições');
+  const r = await fetch(`${DTDD_URL}/api/v3/${caminho}`, { headers: { 'X-API-KEY': DTDD_KEY }, signal: AbortSignal.timeout(6000) });
+  if (r.status === 429) dtddPausaAte = Date.now() + (Number(r.headers.get('retry-after')) || 60) * 1000;
+  if (!r.ok) throw new Error('status ' + r.status);
+  return r.json();
+}
+
+// O site informa presença de cenas, não intensidade: confirmado = Moderado,
+// ajustado para Leve/Grave quando há votos de intensidade.
+function nivelDTDD(t) {
+  const sv = t.severity;
+  if (sv && Array.isArray(sv.levels) && sv.levels.length > 1) {
+    const votos = sv.counts || [];
+    const i = sv.verified ? sv.verified - 1 : votos.indexOf(Math.max(...votos));
+    if (i >= 0 && (sv.verified || sv.total > 0)) return i === 0 ? 1 : i === sv.levels.length - 1 ? 3 : 2;
+  }
+  return 2;
+}
+
+async function buscarGuiaDTDD(imdbId) {
+  if (!DTDD_KEY) return null;
+  cache.dtdd = cache.dtdd || {};
+  const c = cache.dtdd[imdbId];
+  if (c && Date.now() - c.t < DTDD_TTL) return c.g;
+  try {
+    const lista = await dtdd(`items?imdb=${encodeURIComponent(imdbId)}`);
+    const item = (Array.isArray(lista) ? lista : []).find((i) => i.imdbId === imdbId);
+    const guia = {};
+    if (item) {
+      const det = await dtdd(`items/${item.id}`);
+      for (const t of det.topicItemStats || []) {
+        if (!(t.yesSum >= 2 && t.yesSum > t.noSum)) continue;
+        for (const [key, re] of Object.entries(DTDD_TEMAS)) {
+          if (re.test(t.topicName || '')) guia[key] = Math.max(guia[key] || 0, nivelDTDD(t));
+        }
+      }
+    }
+    // categoria sem confirmação fica de fora: falta de voto não significa "Nenhum"
+    const g = Object.keys(guia).length ? { ...guia, fonte: 'dtdd' } : null;
+    cache.dtdd[imdbId] = { t: Date.now(), g };
+    salvar();
+    return g;
+  } catch (e) {
+    console.log('DTDD', imdbId, e.message);
+    return null;
+  }
+}
+
+async function buscarGuia(imdbId) {
+  let guia;
+  // com o IMDb bloqueado, evita esperar os tempos-limite a cada título
+  if (!DTDD_KEY || Date.now() >= imdbPausaAte) {
+    guia = await buscarGuiaIMDb(imdbId).catch(() => undefined);
+    if (guia !== undefined) imdbFalhasSeguidas = 0;
+    else if (++imdbFalhasSeguidas >= 3) imdbPausaAte = Date.now() + 30 * 60 * 1000;
+  }
+  if (guia) return guia;
+  return (await buscarGuiaDTDD(imdbId)) || guia;
 }
 
 function rotuloClassificacao(br) {
@@ -395,6 +472,7 @@ function textoGuia(guia, br) {
         linhas.push(`${c.icone} ${c.rotulo}: ${COR[n]} ${NIVEIS[n]}`);
       }
     }
+    if (guia.fonte === 'dtdd') linhas.push(`Níveis estimados. ${DTDD_CREDITO} (${DTDD_URL})`);
   }
 
   return linhas.map((l) => '• ' + l).join('\n');
@@ -496,6 +574,7 @@ function motivosBloqueio(cfg, br, guia) {
           motivos.push(`${c.rotulo}: ${NIVEIS[n]} (limite: ${NIVEIS[cfg.max[c.key]]})`);
         }
       }
+      if (guia.fonte === 'dtdd' && motivos.length) motivos.push(DTDD_CREDITO);
     } else if (guia === null && BLOQUEAR_SEM_INFO) {
       motivos.push('Título sem Guia dos Pais no IMDb');
     }
@@ -674,7 +753,9 @@ async function meta(tipo, id, cfg, userAgent = '') {
     }
   }
   if (novasTags.length > 0) {
-    const urlGuia = `https://www.imdb.com/title/${imdb}/parentalguide/`;
+    const deDTDD = !!(guia && guia.fonte === 'dtdd');
+    const urlGuia = deDTDD ? DTDD_URL : `https://www.imdb.com/title/${imdb}/parentalguide/`;
+    if (deDTDD) novasTags.push(DTDD_CREDITO);
     base.links = Array.isArray(base.links) ? base.links : [];
     base.links = base.links.filter((l) => !(l && (l.category === 'Classificação' || l.url === urlGuia)));
     preservarLinks(base, imdb);
