@@ -451,7 +451,9 @@ async function buscarGuia(imdbId) {
     if (imdb !== undefined) imdbFalhasSeguidas = 0;
     else if (++imdbFalhasSeguidas >= 3) imdbPausaAte = Date.now() + 30 * 60 * 1000;
   }
-  return dog ? { ...(imdb || {}), ...dog } : imdb;
+  if (!dog) return imdb;
+  const comImdb = !!imdb && CATEGORIAS.some((c) => imdb[c.key] != null && dog[c.key] == null);
+  return { ...(imdb || {}), ...dog, comImdb };
 }
 
 function rotuloClassificacao(br) {
@@ -476,7 +478,7 @@ function textoGuia(guia, br) {
         linhas.push(`${c.icone} ${c.rotulo}: ${COR[n]} ${NIVEIS[n]}`);
       }
     }
-    if (guia.fonte === 'dtdd') linhas.push(`Há níveis estimados. ${DTDD_CREDITO} (${DTDD_URL})`);
+    linhas.push(guia.fonte === 'dtdd' ? `Há níveis estimados. Fonte: ${DTDD_CREDITO} (${DTDD_URL})${guia.comImdb ? ' + IMDb' : ''}` : 'Fonte: IMDb');
   }
 
   return linhas.map((l) => '• ' + l).join('\n');
@@ -760,17 +762,20 @@ async function meta(tipo, id, cfg, userAgent = '') {
     const deDTDD = !!(guia && guia.fonte === 'dtdd');
     const idDog = cache.dtddId && cache.dtddId[imdb];
     const urlGuia = deDTDD ? (idDog ? `${DTDD_URL}/media/${idDog}` : DTDD_URL) : `https://www.imdb.com/title/${imdb}/parentalguide/`;
-    if (deDTDD) novasTags.push(DTDD_CREDITO);
     base.links = Array.isArray(base.links) ? base.links : [];
     base.links = base.links.filter((l) => !(l && (l.category === 'Classificação' || l.url === urlGuia)));
     preservarLinks(base, imdb);
     novasTags.forEach((tag) => {
-      base.links.push({ name: `•\u00A0${tag}`, category: 'Classificação', url: tag === DTDD_CREDITO ? DTDD_URL : `stremio:///detail/${tipo}/${imdb}` });
+      base.links.push({ name: `•\u00A0${tag}`, category: 'Classificação', url: `stremio:///detail/${tipo}/${imdb}` });
     });
     // no navegador (Stremio Web) não há o ícone; nos apps ele é o último item
     const ua = String(userAgent || '');
     const web = /Mozilla/i.test(ua) && !/QtWebEngine|Stremio|Electron/i.test(ua);
     if (!web) base.links.push({ name: '🔗', category: 'Classificação', url: urlGuia });
+    if (guia && typeof guia === 'object') {
+      const fonte = deDTDD ? `${DTDD_CREDITO}${guia.comImdb ? ' + IMDb' : ''}` : 'IMDb';
+      base.links.push({ name: `ℹ️ Fonte: ${fonte}`, category: 'Classificação', url: deDTDD ? DTDD_URL : `stremio:///detail/${tipo}/${imdb}` });
+    }
   }
 
   if (bloqueado) {
