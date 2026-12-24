@@ -478,7 +478,7 @@ function textoGuia(guia, br) {
         linhas.push(`${c.icone} ${c.rotulo}: ${COR[n]} ${NIVEIS[n]}`);
       }
     }
-    linhas.push(guia.fonte === 'dtdd' ? `Há níveis estimados. Fonte: ${DTDD_CREDITO}${guia.comImdb ? ' + IMDb' : ''}` : 'Fonte: IMDb');
+    linhas.push(guia.fonte === 'dtdd' ? `Fonte: ${DTDD_CREDITO}${guia.comImdb ? ' + IMDb' : ''}` : 'Fonte: IMDb');
   }
 
   return linhas.map((l) => '• ' + l).join('\n');
