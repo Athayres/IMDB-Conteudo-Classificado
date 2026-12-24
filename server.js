@@ -758,16 +758,19 @@ async function meta(tipo, id, cfg, userAgent = '') {
   }
   if (novasTags.length > 0) {
     const deDTDD = !!(guia && guia.fonte === 'dtdd');
-    const urlGuia = deDTDD ? DTDD_URL : `https://www.imdb.com/title/${imdb}/parentalguide/`;
+    const idDog = cache.dtddId && cache.dtddId[imdb];
+    const urlGuia = deDTDD ? (idDog ? `${DTDD_URL}/media/${idDog}` : DTDD_URL) : `https://www.imdb.com/title/${imdb}/parentalguide/`;
     if (deDTDD) novasTags.push(DTDD_CREDITO);
     base.links = Array.isArray(base.links) ? base.links : [];
     base.links = base.links.filter((l) => !(l && (l.category === 'Classificação' || l.url === urlGuia)));
     preservarLinks(base, imdb);
-    const idDog = cache.dtddId && cache.dtddId[imdb];
-    if (idDog) base.links.push({ name: '🗳️ Votar no DoesTheDogDie', category: 'Classificação', url: `${DTDD_URL}/media/${idDog}` });
     novasTags.forEach((tag) => {
-      base.links.push({ name: `•\u00A0${tag}`, category: 'Classificação', url: urlGuia });
+      base.links.push({ name: `•\u00A0${tag}`, category: 'Classificação', url: tag === DTDD_CREDITO ? DTDD_URL : `stremio:///detail/${tipo}/${imdb}` });
     });
+    // no navegador (Stremio Web) não há o ícone; nos apps ele é o último item
+    const ua = String(userAgent || '');
+    const web = /Mozilla/i.test(ua) && !/QtWebEngine|Stremio|Electron/i.test(ua);
+    if (!web) base.links.push({ name: '🔗', category: 'Classificação', url: urlGuia });
   }
 
   if (bloqueado) {
