@@ -419,6 +419,8 @@ async function buscarGuiaDTDD(imdbId) {
     const item = (Array.isArray(lista) ? lista : []).find((i) => i.imdbId === imdbId);
     const guia = {};
     if (item) {
+      cache.dtddId = cache.dtddId || {};
+      cache.dtddId[imdbId] = item.id; // guardado para o link de votação
       const det = await dtdd(`items/${item.id}`);
       for (const t of det.topicItemStats || []) {
         if (!(t.yesSum >= 2 && t.yesSum > t.noSum)) continue;
@@ -761,6 +763,8 @@ async function meta(tipo, id, cfg, userAgent = '') {
     base.links = Array.isArray(base.links) ? base.links : [];
     base.links = base.links.filter((l) => !(l && (l.category === 'Classificação' || l.url === urlGuia)));
     preservarLinks(base, imdb);
+    const idDog = cache.dtddId && cache.dtddId[imdb];
+    if (idDog) base.links.push({ name: '🗳️ Votar no DoesTheDogDie', category: 'Classificação', url: `${DTDD_URL}/media/${idDog}` });
     novasTags.forEach((tag) => {
       base.links.push({ name: `•\u00A0${tag}`, category: 'Classificação', url: urlGuia });
     });
