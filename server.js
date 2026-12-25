@@ -742,8 +742,15 @@ async function meta(tipo, id, cfg, userAgent = '') {
   const original = limpaDescricao(resumo || base.description || '');
   const textoGuiaPais = textoGuia(guia, classificacaoFinal);
 
-  // Sempre inclui a classificação e o Guia dos Pais na descrição (funciona no Stremio v4, v5 e Web)
-  if (original && textoGuiaPais) {
+  // No navegador a descrição não respeita as quebras de linha: lá fica só o resumo,
+  // e a classificação aparece apenas nos botões. Nos apps continua como antes.
+  const ua = String(userAgent || '');
+  const web = /Mozilla/i.test(ua) && !/QtWebEngine|Stremio|Electron/i.test(ua);
+  const temBotoes = !!classificacaoFinal || !!(guia && CATEGORIAS.some((c) => guia[c.key] != null));
+
+  if (web && temBotoes) {
+    base.description = original;
+  } else if (original && textoGuiaPais) {
     base.description = `${original}\n\n${textoGuiaPais}`;
   } else {
     base.description = original || textoGuiaPais;
@@ -769,8 +776,6 @@ async function meta(tipo, id, cfg, userAgent = '') {
       base.links.push({ name: `•\u00A0${tag}`, category: 'Classificação', url: `stremio:///detail/${tipo}/${imdb}` });
     });
     // no navegador (Stremio Web) não há o ícone; nos apps ele é o último item
-    const ua = String(userAgent || '');
-    const web = /Mozilla/i.test(ua) && !/QtWebEngine|Stremio|Electron/i.test(ua);
     if (!web) base.links.push({ name: '🔗', category: 'Classificação', url: urlGuia });
     if (guia && typeof guia === 'object') {
       const fonte = deDTDD ? `${DTDD_CREDITO}${guia.comImdb ? ' + IMDb' : ''}` : 'IMDb';
